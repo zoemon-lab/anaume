@@ -125,7 +125,24 @@ dialog::backdrop{background:rgba(10,20,30,.45)}
 .opts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px}
 .pv{background:#fff;color:#000;border-radius:10px;padding:14px;border:1px solid var(--line);font-size:15px;line-height:2.1}
 </style>
-</head>
+<style>#tabs{display:none}.an{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.an>*{min-width:0}
+@media(max-width:900px){.an{grid-template-columns:minmax(0,1fr)}}
+#src{min-height:150px;font-size:16px;resize:vertical}.hdr-r{max-width:100%}#dSel{max-width:min(38vw,250px)}.row input{min-width:0}
+.step{background:var(--a);border-radius:50%;display:inline-grid;place-items:center;width:30px;height:30px;color:white}
+.note{font-size:14px;color:var(--muted);margin:6px 0 10px}.pick,.pv{overflow-wrap:anywhere}
+.pick button{font:inherit;color:inherit}.pick .tk{padding:0;line-height:1.7}.pick .bl{line-height:1.65}.pick .tk:hover{color:#063855}
+details{margin-top:12px}summary{cursor:pointer;font-weight:700;color:var(--a2);padding:7px 0}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.btn:disabled{opacity:.5;cursor:default}.pv{margin:12px 0;overflow:hidden}.pv>div>div:first-child{flex-wrap:wrap;gap:6px}.pv>div>div:first-child>div:first-child{min-width:124px}
+.pv span,#print span{max-width:100%;overflow-wrap:anywhere}#print{overflow-wrap:anywhere}#print b{break-inside:avoid}
+#count{margin-left:auto;font-size:14px;color:var(--a2)}.bar .main{flex:auto}
+@media(max-width:520px){.wrap{padding:8px}.an{gap:0}.hdr-r{order:3;width:100%}#dSel{max-width:60vw;flex:1}.pv{padding:9px}.card h2{gap:5px}.btn{padding:9px 11px}}
+@media print{#print{display:block!important}body{background:white}}
+
+#notice:empty{display:none}.bar [data-act=q],.bar [data-act=ans]{flex:0 1 88px}
+#src{height:158px}.note{padding:7px 10px}.pick button:focus-visible{outline:3px solid #ea8600}
+@media(min-width:901px){#preview{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}}
+@media(max-width:520px){.bar [data-act=q],.bar [data-act=ans]{flex:0 1 auto}}
+</style></head>
 <body>
 <div class="wrap">
   <header class="top">
@@ -189,50 +206,91 @@ const DEMO=`1次方程式を解くには、等式の性質を使って【x = 数
 方程式を成り立たせる文字の値を、その方程式の【解】という。
 かっこのある方程式は、まず【分配法則】を使ってかっこをはずす。
 係数に分数をふくむ方程式は、両辺に分母の【最小公倍数】をかけて分母をはらうとよい。`;
-function defaults(){return {v:1,docs:[{id:'a1',name:'お試し 1次方程式のまとめ',src:DEMO,dummy:'交換法則, 最大公約数, 項',o:{style:'len',num:'paren',bank:true,same:true,title:'まとめの確認',fs:12,lh:2.4}}],cur:'a1'}}
-let S=defaults();
-function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&j.v===1)S={...defaults(),...j}}catch(e){}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('保存できませんでした')}}
+function defaults(){return {v:1,docs:[{id:'a1',name:'お試し 1次方程式のまとめ',src:DEMO,dummy:'交換法則, 最大公約数, 項',o:{style:'len',num:'paren',bank:true,same:true,title:'',fs:12,lh:2.4}}],cur:'a1'}}
+let S=defaults(),blocked=false;
+S.docs.unshift({id:'empty',name:'新しいプリント',src:'',dummy:'',o:{...S.docs[0].o,bank:false}});S.cur='empty';
+const valid=j=>j?.v===1&&Array.isArray(j.docs)&&j.docs.length&&j.docs.every(d=>d&&typeof d.src==='string'&&typeof d.name==='string'&&typeof d.id==='string'&&typeof (d.dummy??'')==='string'&&d.o&&['paren','circle','kana','none'].includes(d.o.num)&&['fix','len','paren'].includes(d.o.style)&&Number.isFinite(d.o.fs)&&Number.isFinite(d.o.lh));
+
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(valid(j))S=j;else if(j)throw Error()}catch(e){blocked=true;toast("保存データを読めません。元データは上書きしません")}}
+function save(){if(blocked)return toast("保存停止中。元データを確認してください");try{localStorage.setItem(KEY,JSON.stringify(S));if($('#status'))$('#status').textContent='このブラウザに保存しました'}catch(e){if($('#status'))$('#status').textContent='未保存';toast('保存できませんでした')}}
 const DOC=()=>S.docs.find(d=>d.id===S.cur)||S.docs[0];
 // 【】で区切る → [{t:'s'|'b', s, at}]（at：元の文の位置）
 function parts(src){const out=[];const re=/【([^【】\n]*)】/g;let last=0,m;while((m=re.exec(src))){if(m.index>last)out.push({t:'s',s:src.slice(last,m.index),at:last});out.push({t:'b',s:m[1],at:m.index,len:m[0].length});last=re.lastIndex}if(last<src.length)out.push({t:'s',s:src.slice(last),at:last});return out}
 // 文の部分をことばに分ける（押せる単位）
 const seg=window.Intl&&Intl.Segmenter?new Intl.Segmenter('ja',{granularity:'word'}):null;
-function tokens(s){if(!seg)return [...s].map((c,i)=>({w:c,i,wl:/\S/.test(c)}));const out=[];for(const x of seg.segment(s))out.push({w:x.segment,i:x.index,wl:x.isWordLike});
+function tokens(s){if(!seg)return [...s.matchAll(/./gsu)].map(m=>({w:m[0],i:m.index,wl:/\S/.test(m[0])}));const out=[];for(const x of seg.segment(s))out.push({w:x.segment,i:x.index,wl:x.isWordLike});
   // 漢字・カタカナの連続はひとまとまりに
   const m=[];out.forEach(t=>{const p=m.at(-1);const K=/^[\u4e00-\u9fff々ァ-ヶー]+$/;if(p&&p.wl&&t.wl&&K.test(p.w)&&K.test(t.w)&&(/[ァ-ヶー]$/.test(p.w)===/^[ァ-ヶー]/.test(t.w))){p.w+=t.w}else m.push({...t})});return m}
 function numbering(d){const ps=parts(d.src);const map=new Map();let n=0;return ps.map(p=>{if(p.t!=='b')return p;let k;if(d.o.same&&map.has(p.s))k=map.get(p.s);else{k=++n;map.set(p.s,k)}return {...p,n:k}})}
 const NUM={paren:n=>`(${n})`,circle:n=>n<=20?String.fromCharCode(0x2460+n-1):`(${n})`,kana:n=>'アイウエオカキクケコサシスセソタチツテトナニヌネノ'[n-1]||n,none:()=>''};
 function blankHTML(p,d,ans){const o=d.o;const lab=NUM[o.num](p.n);const w=o.style==='len'?Math.max(2.5,[...p.s].length*1.15+1):o.style==='fix'?7:0;
-  if(o.style==='paren')return `${lab}（${ans?`<b style="color:#c00">${esc(p.s)}</b>`:'　　　　　　'}）`;
+  if(o.style==='paren')return `<span style="display:inline-block">${lab}（${ans?`<b style="color:#c00">${esc(p.s)}</b>`:'　　　　　　'}）</span>`;
   return `<span style="display:inline-block;min-width:${w}em;border:.3mm solid #000;border-radius:1mm;padding:0 .3em;line-height:1.5;text-align:center;vertical-align:baseline"><span style="font-size:.65em;vertical-align:top;margin-right:.2em">${lab}</span>${ans?`<b style="color:#c00">${esc(p.s)}</b>`:''}</span>`}
 function sheetHTML(d,ans){const ps=numbering(d);const body=ps.map(p=>p.t==='s'?esc(p.s).replace(/\n/g,'<br>'):blankHTML(p,d,ans)).join('');const o=d.o;
   const words=[...new Set(ps.filter(p=>p.t==='b').map(p=>p.s))];const dummies=(d.dummy||'').split(/[,，、\n]/).map(s=>s.trim()).filter(Boolean);
-  const bank=o.bank&&!ans?(()=>{const a=[...words,...dummies];for(let i=a.length-1;i>0;i--){const j=(i*7+3)%(i+1);[a[i],a[j]]=[a[j],a[i]]}return `<div style="border:.4mm solid #000;border-radius:2mm;padding:2mm 4mm;margin:0 0 4mm;font-size:${o.fs}pt;line-height:1.8"><b>語群</b>　${a.map(esc).join('　／　')}</div>`})():'';
+  const bank=o.bank&&words.length&&!ans?(()=>{const a=[...new Set([...words,...dummies])];for(let i=a.length-1;i>0;i--){const j=(i*7+3)%(i+1);[a[i],a[j]]=[a[j],a[i]]}return `<div style="border:.4mm solid #000;border-radius:2mm;padding:2mm 4mm;margin:0 0 4mm;font-size:${o.fs}pt;line-height:1.8"><b>語群</b>　${a.map(esc).join('　／　')}</div>`})():'';
   const answers=ans?`<div style="margin-top:5mm;font-size:${o.fs}pt;columns:2"><b>答え</b><br>${[...new Map(ps.filter(p=>p.t==='b').map(p=>[p.n,p.s]))].map(([n,s])=>`${NUM[o.num](n)||'・'} ${esc(s)}`).join('<br>')}</div>`:'';
-  return `<div style="font-family:'BIZ UDPGothic','Hiragino Sans',sans-serif"><div style="display:flex;align-items:flex-end;border-bottom:.5mm solid #000;padding-bottom:1.5mm;margin-bottom:4mm"><div style="font-size:16pt;font-weight:900;flex:1">${esc(o.title||d.name)}${ans?'　解答':''}</div>${ans?'':`<div style="font-size:10pt">　年　組　番　名前<span style="display:inline-block;width:45mm;border-bottom:.3mm solid #000">&nbsp;</span></div>`}</div>${bank}<div style="font-size:${o.fs}pt;line-height:${o.lh}">${body}</div>${answers}</div>`}
-function render(){const d=DOC();const o=d.o;$('#tabs').innerHTML='';
-  $('#hdrR').innerHTML=`<select class="inp b" id="dSel">${S.docs.map(x=>`<option value="${x.id}" ${x===d?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button class="btn sm ghost" data-act="newD">＋</button>`;
-  const ps=numbering(d);const nb=ps.filter(p=>p.t==='b').length;
-  $('#main').innerHTML=`<div class="an"><div><div class="card"><div class="row"><input class="inp b" style="flex:1" data-dn value="${esc(d.name)}"><button class="btn sm warn" data-act="delD">消す</button></div>
-    <div class="lbl">文章（【 】で囲んだところが穴になります）</div><textarea class="inp w100" id="src">${esc(d.src)}</textarea></div>
-    <div class="card"><h2>押して穴にする<span class="sub">穴を押すと元にもどる・Shift＋押すととなりの語とつなげる</span></h2>
-     <div class="row" style="margin-bottom:8px"><button class="btn sm ghost" data-auto="kata">カタカナ語をすべて</button><button class="btn sm ghost" data-auto="num">数字をすべて</button><button class="btn sm ghost" data-auto="kanji">漢字3字以上の語をすべて</button><button class="btn sm warn" data-auto="clear">穴をぜんぶ外す</button></div>
-     <div class="pick" id="pick">${ps.map(p=>p.t==='b'?`<span class="bl" data-bl="${p.at}" data-len="${p.len}"><sup>${NUM[o.num](p.n)}</sup>${esc(p.s)}</span>`:tokens(p.s).map(t=>t.w==='\n'?'<br>':t.wl?`<span class="tk" data-at="${p.at+t.i}" data-l="${t.w.length}">${esc(t.w)}</span>`:esc(t.w).replace(/\n/g,'<br>')).join('')).join('')}</div></div></div>
-   <div><div class="card"><div class="opts">
-     <label>題 <input class="inp" style="width:170px" data-o="title" value="${esc(o.title||'')}"></label>
-     <label>穴の形 <select class="inp" data-o="style"><option value="len" ${o.style==='len'?'selected':''}>答えの長さの枠</option><option value="fix" ${o.style==='fix'?'selected':''}>同じ長さの枠</option><option value="paren" ${o.style==='paren'?'selected':''}>（　　）</option></select></label>
+  return `<div style="font-family:'BIZ UDPGothic','Hiragino Sans',sans-serif"><div style="display:flex;align-items:flex-end;border-bottom:.5mm solid #000;padding-bottom:1.5mm;margin-bottom:4mm"><div style="font-size:16pt;font-weight:900;flex:1">${esc(o.title||d.name||'無題')}${ans?'　解答':''}</div>${ans?'':`<div style="font-size:10pt">　年　組　番　名前<span style="display:inline-block;width:45mm;border-bottom:.3mm solid #000">&nbsp;</span></div>`}</div>${bank}<div style="font-size:${o.fs}pt;line-height:${o.lh}">${body}</div>${answers}</div>`}
+let answer=false,historySrc=[];
+function reset(){historySrc=[];answer=false;save();render();scrollTo(0,0)}
+function canPrint(){return parts(DOC().src).some(p=>p.t==='b'&&p.s.trim())}
+function render(){
+ const d=DOC(),o=d.o;
+ $('#hdrR').innerHTML=`<select class="inp b" aria-label="保存した教材" id="dSel">${S.docs.map(x=>`<option value="${esc(x.id)}" ${x===d?'selected':''}>${esc(x.name||'無題')}</option>`).join('')}</select><button class="btn main" data-act="newD">＋ 新しく作る</button>`;
+ $('#main').innerHTML=`<div class="an"><div>
+ <section class="card" id="editor"><h2><span class="step">1</span>文章を入れる<button class="btn sm" style="margin-left:auto" data-act="sample">例文で試す</button></h2>
+ <input class="inp w100 b" data-dn aria-label="教材名" placeholder="教材名" value="${esc(d.name)}">
+ <p class="note">文章を貼り付けるか、例文を開いてみましょう。</p>
+ <textarea id="src" class="inp w100" aria-label="文章" placeholder="ここに文章を貼り付けます">${esc(d.src)}</textarea>
+ <div class="bar"><button class="btn sm ghost" data-act="mark">選択範囲を空欄に</button><span class="small muted">長い語句や式に</span></div></section>
+ <section class="card" id="chooser"><h2><span class="step">2</span>空欄にしたい言葉を押す<span id="count" aria-live="polite"></span></h2>
+ <p class="note">青い言葉をもう一度押すと元に戻せます。</p>
+ <div id="pick" class="pick"></div>
+ <div class="bar"><button class="btn sm ghost" data-act="undo">↶ ひとつ戻す</button><button class="btn sm ghost" data-auto="clear">空欄をすべて解除</button></div>
+ <details id="batch"><summary>まとめて空欄にする</summary><div class="bar"><button class="btn sm" data-auto="kata">カタカナ語</button><button class="btn sm" data-auto="num">数字</button><button class="btn sm" data-auto="kanji">漢字3文字以上</button></div><p class="note">パソコンでは、空欄の隣の語を Shift＋クリックでつなげられます。</p></details></section></div>
+ <section class="card" id="preview"><h2><span class="step">3</span>確認して印刷</h2>
+ <div class="bar"><button class="btn" data-act="q">問題</button><button class="btn" data-act="ans">解答</button><label class="ck"><input type="checkbox" data-oc="bank" ${o.bank?'checked':''}>語群をつける</label></div>
+ <div class="pv"></div>
+ <details id="format"><summary>印刷タイトル・空欄の形・文字サイズなど</summary>
+ <label class="fld">印刷タイトル<input class="inp w100" placeholder="空欄なら教材名を使用" data-o="title" value="${esc(o.title||'')}"></label><div class="opts"><label>空欄の形 <select class="inp" data-o="style"><option value="len" ${o.style==='len'?'selected':''}>答えの長さの枠</option><option value="fix" ${o.style==='fix'?'selected':''}>同じ長さの枠</option><option value="paren" ${o.style==='paren'?'selected':''}>（　　）</option></select></label>
      <label>番号 <select class="inp" data-o="num"><option value="paren" ${o.num==='paren'?'selected':''}>(1)</option><option value="circle" ${o.num==='circle'?'selected':''}>①</option><option value="kana" ${o.num==='kana'?'selected':''}>ア</option><option value="none" ${o.num==='none'?'selected':''}>なし</option></select></label>
-     <label class="ck"><input type="checkbox" data-oc="same" ${o.same?'checked':''}>同じ答えは同じ番号</label><label class="ck"><input type="checkbox" data-oc="bank" ${o.bank?'checked':''}>語群</label>
+     <label class="ck"><input type="checkbox" data-oc="same" ${o.same?'checked':''}>同じ答えは同じ番号</label>
      <label>文字 <input class="inp" style="width:56px" type="number" min="8" max="24" data-o="fs" value="${o.fs}">pt</label><label>行間 <input class="inp" style="width:56px" type="number" min="1.4" max="4" step=".1" data-o="lh" value="${o.lh}"></label></div>
-     ${o.bank?`<label class="fld" style="margin-top:6px"><span>語群に入れるダミー語（カンマ区切り）</span><input class="inp w100" data-dm value="${esc(d.dummy||'')}"></label>`:''}
-     <div class="row" style="margin-top:8px"><button class="btn main" data-act="print">🖨 印刷（解答つき）</button><span class="small muted">穴 ${nb}こ</span></div></div>
-    <div class="pv">${sheetHTML(d,false)}</div></div></div>`}
-function setSrc(s){const d=DOC();d.src=s;save();const y=scrollY;render();scrollTo(0,y)}
+     <div id="dummy" ${o.bank?'':'hidden'}><label class="fld" style="margin-top:6px"><span>語群に入れるまぎらわしい選択肢（カンマ区切り）</span><input class="inp w100" data-dm value="${esc(d.dummy||'')}"></label></div>
+     
+ </details>
+ <div id="notice" class="note"></div>
+ <div class="bar"><select class="inp" id="mode" aria-label="印刷する内容"><option value="both">問題＋解答</option><option value="q">問題のみ</option><option value="a">解答のみ</option></select><button class="btn main" data-act="print">印刷・PDF保存</button></div>
+ <small class="muted">PDFにするには、印刷画面で「PDFに保存」を選びます。</small></section></div>
+ <div class="bar"><button class="btn sm warn" data-act="delD">この教材を削除</button><span class="small" id="status"></span></div>`;
+ refresh()
+}
+function refresh(){
+ const d=DOC(),o=d.o,ps=numbering(d),n=ps.filter(p=>p.t==='b').length;
+ $('#pick').innerHTML=d.src?`${ps.map(p=>p.t==='b'?`<button class="bl" aria-pressed="true" data-bl="${p.at}" data-len="${p.len}"><sup>${NUM[o.num](p.n)}</sup>${esc(p.s)}</button>`:tokens(p.s).map(t=>t.w==='\n'?'<br>':t.wl&&!/[【】]/.test(t.w)?`<button class="tk" aria-pressed="false" data-at="${p.at+t.i}" data-l="${t.w.length}">${esc(t.w)}</button>`:esc(t.w).replace(/\n/g,'<br>')).join('')).join('')}`:'①に文章を入れると、ここに表示されます。';
+ $('#count').textContent='空欄 '+n+'か所';
+ $('[data-act="undo"]').disabled=!historySrc.length;
+ $('[data-auto="clear"]').disabled=!n;
+ for(const a of ['q','ans']){const b=$('[data-act="'+a+'"]'),on=(a==='ans')===answer;b.classList.toggle('main',on);b.setAttribute('aria-pressed',on)}
+ $('.pv').innerHTML=sheetHTML(d,answer);
+ $('#notice').textContent=!n?'②で言葉を選ぶと印刷できます。':ps.some(p=>p.t==='b'&&!p.s.trim()||p.t==='s'&&/[【】]/.test(p.s))?'本文の【 】の位置と中身を確認してください。':'';
+ $('[data-act="print"]').disabled=!canPrint()
+}
+function setSrc(s,record=true){
+ const d=DOC();if(s===d.src)return;
+ if(record){historySrc.push(d.src);if(historySrc.length>40)historySrc.shift()}
+ const t=$('#src'),y=t.scrollTop;
+ d.src=s;t.value=s;t.scrollTop=y;save();refresh()
+}
 const ACT={
-  async newD(){const r=await dialogOpen('新しい穴埋め',`<input class="inp w100" name="n" placeholder="名前">`,[['やめる','ghost','no'],['作る','main','ok']]);if(r.v!=='ok')return;const d={id:uid(),name:r.data.n||'穴埋め',src:'',dummy:'',o:{...DOC().o,title:r.data.n||''}};S.docs.push(d);S.cur=d.id;save();render()},
-  async delD(){if(S.docs.length<2)return toast('1つ以上必要です');if(await confirmBox(`「${DOC().name}」を消しますか？`,'消す','warn')){S.docs=S.docs.filter(x=>x!==DOC());S.cur=S.docs[0].id;save();render()}},
-  print(){const d=DOC();printHTML(`<div style="page-break-after:always">${sheetHTML(d,false)}</div>${sheetHTML(d,true)}`)}};
+  sample(){const d=defaults().docs[0];d.id=uid();d.name='理科　水のすがた';d.src='水が冷えて固体になると、氷になります。\n水が温められて気体になると、水蒸気になります。\n水が沸騰するときのあわの正体は、水蒸気です。';d.o.title='';d.dummy='';d.o.bank=false;const prev=S.docs.find(x=>x.src===d.src&&x.name===d.name);if(!prev)S.docs.push(d);S.cur=prev?.id||d.id;reset()},
+  mark(){const t=$('#src'),a=t.selectionStart,b=t.selectionEnd,s=t.value,part=s.slice(a,b);if(!part.trim()||/[【】\n]/.test(part)||parts(s).some(p=>p.t==='b'&&a<p.at+p.len&&b>p.at))return toast('本文から空欄にしたい部分を選択してください');setSrc(s.slice(0,a)+'【'+part+'】'+s.slice(b))},
+  undo(){if(historySrc.length)setSrc(historySrc.pop(),false)},
+  q(){answer=false;refresh()},ans(){answer=true;refresh()},
+  async newD(){const r=await dialogOpen('新しい穴埋め',`<input class="inp w100" name="n" placeholder="名前">`,[['やめる','ghost','no'],['作る','main','ok']]);if(r.v!=='ok')return;const d={id:uid(),name:r.data.n.trim()||'穴埋め',src:'',dummy:'',o:{...defaults().docs[0].o,bank:false,title:''}};S.docs.push(d);S.cur=d.id;reset();$("#src").focus()},
+  async delD(){if(S.docs.length<2)return toast('1つ以上必要です');if(await confirmBox(`「${DOC().name}」を消しますか？`,'消す','warn')){S.docs=S.docs.filter(x=>x!==DOC());S.cur=S.docs[0].id;reset()}},
+  print(){if(!canPrint())return;const d=DOC(),mode=$('#mode').value;printHTML(mode==='q'?sheetHTML(d,false):mode==='a'?sheetHTML(d,true):`<div style="page-break-after:always">${sheetHTML(d,false)}</div>${sheetHTML(d,true)}`)}};
+window.addEventListener('afterprint',()=>$('#print').replaceChildren());
 document.addEventListener('click',e=>{const d=DOC();
   const tk=e.target.closest('.tk');if(tk){const at=+tk.dataset.at,l=+tk.dataset.l;const s=d.src;
     if(e.shiftKey){// となりの穴とつなげる
@@ -245,20 +303,32 @@ document.addEventListener('click',e=>{const d=DOC();
     const re=k==='kata'?/[ァ-ヶー]{2,}/g:k==='num'?/[0-9０-９]+(?:\.[0-9]+)?/g:/[\u4e00-\u9fff々]{3,}/g;
     const ps=parts(s);let out='';ps.forEach(p=>{out+=p.t==='b'?`【${p.s}】`:p.s.replace(re,m=>`【${m}】`)});setSrc(out);return}
   const a=e.target.closest('[data-act]');if(a&&ACT[a.dataset.act]&&!a.closest('dialog'))ACT[a.dataset.act](a)});
-let tmr;document.addEventListener('input',e=>{if(e.target.id==='src'){DOC().src=e.target.value;save();clearTimeout(tmr);tmr=setTimeout(()=>{const st=e.target.selectionStart;render();const x=$('#src');x.focus();x.setSelectionRange(st,st)},600)}});
-document.addEventListener('change',e=>{const el=e.target,dd=el.dataset,d=DOC();if(el.id==='dSel'){S.cur=el.value;save();render();return}if(dd.dn!=null){d.name=el.value;save();render();return}if(dd.dm!=null){d.dummy=el.value;save();render();return}
-  if(dd.o){d.o[dd.o]=el.type==='number'?+el.value:el.value;save();render();return}if(dd.oc){d.o[dd.oc]=el.checked;save();render()}});
-$('#logo').onclick=()=>render();
+document.addEventListener('input',e=>{
+ const el=e.target,dd=el.dataset,d=DOC();
+ if(el.id==='src'){d.src=el.value;historySrc=[]}
+ else if(dd.dn!=null){d.name=el.value;$('#dSel').selectedOptions[0].textContent=d.name||'無題'}
+ else if(dd.dm!=null)d.dummy=el.value;
+ else if(dd.o){d.o[dd.o]=el.type==='number'?Math.max(+el.min,Math.min(+el.max,+el.value)):el.value}
+ else return;
+ save();refresh()
+});
+document.addEventListener('change',e=>{
+ const el=e.target,dd=el.dataset,d=DOC();
+ if(el.id==='dSel'){S.cur=el.value;reset();return}
+ if(dd.oc){d.o[dd.oc]=el.checked;save();$('#dummy').hidden=!d.o.bank;refresh()}
+ if(dd.o&&el.type==='number')el.value=d.o[dd.o]
+});
+$('#logo').onclick=()=>scrollTo(0,0);
 load();render();registerSW();
 
 /* バックアップ（このアプリのデータだけを書き出し・読みこみ） */
 (function(){const ft=document.querySelector('footer');if(!ft||ft.querySelector('.bk-btn'))return;
-const seg=location.pathname.split('/').filter(s=>s&&!/\.html?$/.test(s));const slug=decodeURIComponent(seg[seg.length-1]||'app');
+const slug='anaume';
 const mine=k=>k===slug||k.startsWith(slug+'.')||k.startsWith(slug+'-')||k.startsWith(slug+'_');
 const b=document.createElement('button');b.className='btn sm ghost bk-btn';b.textContent='💾 バックアップ';b.style.marginLeft='6px';ft.appendChild(b);
 b.onclick=async()=>{const keys=Object.keys(localStorage).filter(mine);const r=await dialogOpen('バックアップ',`<p>この端末に保存されている「${esc(document.title.split('｜')[0])}」のデータを、ファイルに書き出したり、書き出したファイルからもどしたりできます。</p><p class="small muted">いま保存されているデータ：${keys.length}件。写真など一部のアプリの画像は入りません。</p>`,[['とじる','ghost',0],['ファイルからもどす','',2],['書き出す','main',1]]);
  if(r.v===1){const data={};keys.forEach(k=>data[k]=localStorage.getItem(k));const d=new Date();download(`${slug}_バックアップ_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`,JSON.stringify({app:slug,at:d.toISOString(),data}))}
- if(r.v===2){const f=await pickFile('.json,application/json');if(!f)return;let o;try{o=JSON.parse(f.text)}catch(e){toast('読みこめないファイルです');return}if(!o||!o.data||(o.app&&o.app!==slug)){toast('このアプリのバックアップではありません');return}if(!await confirmBox('いまのデータをバックアップの内容に置きかえます。よろしいですか？','もどす'))return;Object.keys(localStorage).filter(mine).forEach(k=>localStorage.removeItem(k));Object.entries(o.data).forEach(([k,v])=>{if(mine(k))localStorage.setItem(k,v)});location.reload()}}})();
+ if(r.v===2){const f=await pickFile('.json,application/json');if(!f)return;let o;try{o=JSON.parse(f.text)}catch(e){toast('読みこめないファイルです');return}if(!o||!o.data||(o.app&&o.app!==slug)){toast('このアプリのバックアップではありません');return}try{if(!valid(JSON.parse(o.data[KEY])))throw Error()}catch{return toast('アナウメのバックアップを選んでください')}if(!await confirmBox('いまのデータをバックアップの内容に置きかえます。よろしいですか？','もどす'))return;try{localStorage.setItem(KEY,o.data[KEY]);location.reload()}catch{toast('復元できませんでした')}}}})();
 </script>
 <script>/*ZM ぞえもんのマーク*/(function(){if(document.querySelector('.zm-badge,.zm-foot'))return;const I='data:image/webp;base64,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';const st=document.createElement('style');st.textContent='.zm-badge{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 2px;border:1px solid #e7e5e4;border-radius:999px;background:#fff;color:#57534e;font-size:12px;font-weight:700;white-space:nowrap;line-height:1}.zm-badge img{width:28px;height:28px;border-radius:50%;border:1px solid #d6d3d1;display:block}.zm-foot{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:#78716c}.zm-foot img{width:22px;height:22px;border-radius:50%;border:1px solid #d6d3d1;display:block}.zm-badge,.zm-foot a{text-decoration:none!important;cursor:pointer}.zm-badge{color:#57534e!important}.zm-foot a{display:inline-flex;align-items:center;gap:6px;color:inherit!important;padding:6px 8px}.zm-badge:focus-visible,.zm-foot a:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}@media print{.zm-badge,.zm-foot{display:none!important}}';document.head.appendChild(st);const h=document.querySelector('header.top');if(h){const b=document.createElement('a');b.className='zm-badge';b.href='https://www.instagram.com/zoemon123/';b.target='_blank';b.rel='noopener noreferrer';b.title='ぞえもんのInstagramをひらく';b.innerHTML='<img src="'+I+'" alt="ぞえもん">ぞえもん';h.appendChild(b)}const f=document.querySelector('footer');if(f){const d=document.createElement('div');d.className='zm-foot';d.innerHTML='<a href="https://www.instagram.com/zoemon123/" target="_blank" rel="noopener noreferrer" title="ぞえもんのInstagramをひらく"><img src="'+I+'" alt=""><span>ぞえもんの先生アプリ　© 2026 zoemon-lab</span></a>';f.appendChild(d)}})();/*/ZM*/</script>
 </body>
